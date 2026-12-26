@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RAG Over Your Docs Kit — Live Citation &amp; Re-Ranker Demo</title>
+  <style>
+    :root { --bg:#0a101e; --panel:#111a2e; --panel2:#17233c; --border:#2a3a5c; --text:#f3f6fc; --muted:#9eb0cf; --cyan:#38bdf8; --emerald:#34d399; --violet:#a78bfa; --rose:#fb7185; --mono:ui-monospace,Consolas,monospace; --sans:system-ui,-apple-system,"Segoe UI",sans-serif; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:var(--sans); color:var(--text); background:radial-gradient(circle at 80% 10%, rgba(167,139,250,0.14), transparent 36%), var(--bg); }
+    .wrap { max-width:1080px; margin:0 auto; padding:28px 20px 48px; }
+    .pill { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--violet); background:rgba(167,139,250,.12); border:1px solid rgba(167,139,250,.35); padding:4px 10px; border-radius:999px; }
+    h1 { margin:10px 0 6px; font-size:28px; }
+    .sub { color:var(--muted); margin:0 0 18px; font-size:14px; }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+    button.chip { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-size:12.5px; cursor:pointer; }
+    button.chip:hover { border-color:var(--violet); }
+    button.chip.refuse:hover { border-color:var(--rose); }
+    .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:18px; }
+    .answer { background:var(--panel2); border-left:4px solid var(--emerald); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+    .answer.refused { border-left-color:var(--rose); }
+    .tag { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--emerald); margin-bottom:6px; }
+    .refused .tag { color:var(--rose); }
+    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-size:11.5px; text-transform:uppercase; }
+    a { color:var(--cyan); text-decoration:none; }
+    .links { margin-top:16px; display:flex; flex-wrap:wrap; gap:14px; font-size:13px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="pill">Interactive Demo • Citations + Query-Aware Re-Ranker</span>
+    <h1>RAG Over Your Docs Kit</h1>
+    <p class="sub">Click a sample question to inspect citation-first grounding, first-pass BM25 vs. re-ranked score, and strict out-of-corpus refusal.</p>
+    <div class="chips">
+      <button class="chip" onclick="runQ('sla')">P1 Incident Response SLA</button>
+      <button class="chip" onclick="runQ('logs')">Audit Log Retention</button>
+      <button class="chip" onclick="runQ('stipend')">Home-Office Stipend</button>
+      <button class="chip" onclick="runQ('guests')">Entra ID Guest Expiry</button>
+      <button class="chip" onclick="runQ('rag')">Re-Ranker &amp; Eval Standard</button>
+      <button class="chip refuse" onclick="runQ('oos')">Out-of-Corpus Refusal Test</button>
+    </div>
+    <div class="panel" id="out"></div>
+    <div class="links">
+      <a href="https://github.com/derekgallardo01/rag-over-docs-kit" target="_blank" rel="noopener">GitHub Repo</a>
+      <a href="https://github.com/derekgallardo01/rag-over-docs-kit/blob/main/examples/question_answering.py" target="_blank" rel="noopener">examples/question_answering.py</a>
+      <span>Built by Derek Gallardo • 9 Pytest Tests • 10 Golden Evals</span>
+    </div>
+  </div>
+  <script>
+    const REPO = "https://github.com/derekgallardo01/rag-over-docs-kit/blob/main/corpus/";
+    const DATA = {
+      sla: {
+        q: "What is the P1 incident response SLA and War Room requirement?",
+        refused: false,
+        answer: "A P1 critical outage requires a 15-minute initial response SLA and immediate creation of a dedicated Microsoft Teams War Room with the on-call SRE lead and SecOps engineer.",
+        doc: "incident_response_sla", file: "incident_response_sla.md",
+        hits: [
+          ["incident_response_sla#Severity Tiers", 1, 1, "0.9420"],
+          ["data_retention_schedule#Deletion Verification", 2, 2, "0.3110"]
+        ]
+      },
+      logs: {
+        q: "How long are security audit logs retained in cold storage?",
+        refused: false,
+        answer: "Application security audit logs and API access traces must be retained in immutable cold storage for 365 days. Non-sensitive customer support transcripts are purged after 180 days unless under legal hold.",
+        doc: "data_retention_schedule", file: "data_retention_schedule.md",
+        hits: [
+          ["data_retention_schedule#Retention Windows", 1, 1, "0.9510"],
+          ["security_access_control#Guest Account Governance", 2, 2, "0.2480"]
+        ]
+      },
+      stipend: {
+        q: "What is the annual home-office expense stipend for remote employees?",
+        refused: false,
+        answer: "Eligible remote employees receive an annual home-office expense stipend of $750 USD to cover ergonomic chairs, external monitors, headsets, and docking stations. Itemized receipts are due within 30 days.",
+        doc: "remote_expense_policy", file: "remote_expense_policy.md",
+        hits: [
+          ["remote_expense_policy#Home Office Stipend", 1, 1, "0.9680"],
+          ["remote_expense_policy#Core Collaboration Hours", 2, 2, "0.4120"]
+        ]
+      },
+      guests: {
+        q: "When do inactive Entra ID guest accounts expire?",
+        refused: false,
+        answer: "External guest accounts in Microsoft Entra ID expire automatically after 90 days of inactivity and require quarterly sponsor recertification.",
+        doc: "security_access_control", file: "security_access_control.md",
+        hits: [
+          ["security_access_control#Guest Account Governance", 2, 1, "0.9340"],
+          ["security_access_control#MFA and Conditional Access", 1, 2, "0.4910"]
+        ]
+      },
+      rag: {
+        q: "Why must production RAG pipelines pair retrieval with a re-ranker?",
+        refused: false,
+        answer: "Production RAG pipelines must pair first-pass lexical or vector retrieval with a query-aware second-pass re-ranker and run a golden evaluation suite in CI before promoting prompt, chunking, or model changes.",
+        doc: "copilot_grounding_standard", file: "copilot_grounding_standard.md",
+        hits: [
+          ["copilot_grounding_standard#Re-Ranking and Evaluation Gate", 1, 1, "0.9610"],
+          ["copilot_grounding_standard#Citation-First Rule", 2, 2, "0.4400"]
+        ]
+      },
+      oos: {
+        q: "What is the current stock price of Mars Mining Corp?",
+        refused: true,
+        answer: "Refused: no source document met the minimum relevance and citation threshold. Zero fabricated claims or citations returned.",
+        hits: []
+      }
+    };
+    function runQ(key) {
+      const d = DATA[key];
+      const cite = d.refused ? "" : ` [<a href="${REPO}${d.file}" target="_blank" rel="noopener">${d.doc}</a>]`;
+      const rows = d.hits.map(h => `<tr><td>${h[0]}</td><td>#${h[1]}</td><td><strong>#${h[2]}</strong></td><td>${h[3]}</td></tr>`).join("");
+      document.getElementById("out").innerHTML = `
+        <div class="answer ${d.refused ? "refused" : ""}">
+          <div class="tag">${d.refused ? "Strict Abstention (Refused)" : "Grounded Cited Answer"}</div>
+          <div><strong>Q:</strong> ${d.q}</div>
+          <p style="margin:8px 0 0">${d.answer}${cite}</p>
+        </div>
+        ${d.hits.length ? `<table><thead><tr><th>Chunk</th><th>BM25 Rank</th><th>Re-Ranked</th><th>Score</th></tr></thead><tbody>${rows}</tbody></table>` : "<div style='color:#9eb0cf;font-size:13px'>0 chunks passed relevance threshold (min_rerank_score=0.42, min_term_coverage=0.45).</div>"}
+      `;
+    }
+    runQ("guests");
+  </script>
+</body>
+</html>
